@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import time
 from contextlib import asynccontextmanager
 
@@ -82,10 +83,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Registered before CORS so that CORS wraps it: the browser needs CORS headers
+# on a 401 to read it, and preflights must be answered without a token.
+@app.middleware("http")
+async def require_token(request: Request, call_next):
+    if settings.api_token and request.url.path not in ("/", "/health"):
+        supplied = request.headers.get("authorization", "")
+        if not hmac.compare_digest(supplied.encode(), f"Bearer {settings.api_token}".encode()):
+            return JSONResponse(status_code=401, content={"detail": "Missing or wrong API token."})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=True,
+    allow_origin_regex=settings.cors_origin_regex,
     allow_methods=["*"],
     allow_headers=["*"],
 )

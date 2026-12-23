@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlsplit
 
 import httpx
 
 from app.services.runtime_config import runtime_config
 
 MAX_USER_CHARS = 6000
+
+
+def _parse_reply(content: str, shape: dict) -> dict:
+    # Some models surround the object with prose or code fences despite format="json".
+    result = json.loads(content[content.find("{") : content.rfind("}") + 1])
+    for key, example in shape.items():
+        if not isinstance(result.get(key), type(example)):
+            raise ValueError(f"missing or mistyped field: {key}")
+    return result
 
 
 class OllamaClient:
@@ -23,7 +33,10 @@ class OllamaClient:
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        if runtime_config.state.api_key:
+        # base_url is editable through the API, so the key is pinned to Ollama's
+        # own host to keep a changed URL from collecting it.
+        url = urlsplit(runtime_config.state.base_url)
+        if runtime_config.state.api_key and url.scheme == "https" and url.hostname == "ollama.com":
             headers["Authorization"] = f"Bearer {runtime_config.state.api_key}"
         return headers
 
@@ -78,13 +91,14 @@ class OllamaClient:
                     f"Ollama at {state.base_url} didn't respond within 60s for model '{state.model}'."
                 ) from exc
 
-            content = response.json()["message"]["content"]
             try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                # Some models wrap JSON in prose despite format="json". Fall
-                # back to the canned shape rather than surfacing a 500.
-                return mock_response
+                return _parse_reply(response.json()["message"]["content"], mock_response)
+            except (KeyError, TypeError, ValueError) as exc:
+                # Anything substituted here would reach the user as a claim about
+                # their own resume, so an unusable reply has to be an error.
+                raise RuntimeError(
+                    f"Model '{state.model}' returned an unusable reply. Try again or use a larger model."
+                ) from exc
 
     async def health(self) -> bool:
         if runtime_config.state.mock_llm:

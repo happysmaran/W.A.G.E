@@ -86,14 +86,23 @@ async def score_job(persona_id: str, job_title: str, company: str, job_descripti
         mock_response=_mock_gap_analysis(job_description),
     )
 
-    blocker_count = sum(1 for g in analysis.get("gaps", []) if g.get("severity") == "blocker")
+    well_formed = all(
+        isinstance(m, dict) and isinstance(m.get("label"), str) for m in analysis["matches"]
+    ) and all(
+        isinstance(g, dict) and isinstance(g.get("label"), str) and g.get("severity") in ("blocker", "minor")
+        for g in analysis["gaps"]
+    )
+    if not well_formed:
+        raise RuntimeError("The model returned a malformed score breakdown. Try again or use a larger model.")
+
+    blocker_count = sum(1 for g in analysis["gaps"] if g.get("severity") == "blocker")
     penalty = min(blocker_count * BLOCKER_PENALTY, MAX_BLOCKER_PENALTY)
     adjusted_score = max(0, baseline_score - penalty)
 
-    matches = [{"id": str(uuid.uuid4())[:8], "label": m["label"]} for m in analysis.get("matches", [])]
+    matches = [{"id": str(uuid.uuid4())[:8], "label": m["label"]} for m in analysis["matches"]]
     gaps = [
         {"id": str(uuid.uuid4())[:8], "label": g["label"], "severity": g["severity"]}
-        for g in analysis.get("gaps", [])
+        for g in analysis["gaps"]
     ]
 
     if adjusted_score >= 80:

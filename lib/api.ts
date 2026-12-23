@@ -24,8 +24,45 @@ function extractErrorDetail(body: string): string {
   return body;
 }
 
+const TOKEN_KEY = "wage_api_token";
+
+// Kept in the browser, not a NEXT_PUBLIC_ variable, which would publish the
+// token to anyone who downloads the frontend bundle.
+function readToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const send = (token: string) => {
+    const headers = new Headers(options.headers);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    return fetch(`${API_BASE}${path}`, { ...options, headers });
+  };
+
+  const used = readToken();
+  const res = await send(used);
+  if (res.status !== 401) return res;
+
+  // A parallel request may already have collected the token from the user.
+  let token = readToken();
+  if (token === used) {
+    token = window.prompt("Enter the W.A.G.E API token")?.trim() ?? "";
+    if (!token) return res;
+    try {
+      localStorage.setItem(TOKEN_KEY, token);
+    } catch {
+      // storage blocked: the token only covers this request
+    }
+  }
+  return send(token);
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await apiFetch(path, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -44,7 +81,7 @@ export const api = {
   listPersonas: () => request<Persona[]>("/personas"),
 
   createPersona: async (formData: FormData): Promise<Persona> => {
-    const res = await fetch(`${API_BASE}/personas`, { method: "POST", body: formData });
+    const res = await apiFetch("/personas", { method: "POST", body: formData });
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new Error(extractErrorDetail(body) || `Couldn't create persona (${res.status}).`);

@@ -25,6 +25,15 @@ recreation. If Ollama runs on your host machine (not in a container), the
 compose file points `WAGE_OLLAMA_BASE_URL` at `host.docker.internal` for you —
 override it in `.env` if Ollama lives elsewhere (e.g. Ollama Cloud).
 
+## Access control
+
+The API has no user accounts. Anyone who can reach it can read and delete everything, unless `WAGE_API_TOKEN` is set.
+
+- Set `WAGE_API_TOKEN` on any server, including one behind a reverse proxy.
+- Docker publishes the port on `127.0.0.1` only. `WAGE_BIND` changes that.
+- A UI served from anywhere but localhost must be listed in `WAGE_CORS_ORIGINS`.
+- The Ollama API key is only sent to `https://ollama.com`.
+
 ## Configuration
 
 Two layers:

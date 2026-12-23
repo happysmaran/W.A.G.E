@@ -22,11 +22,15 @@ class Settings(BaseSettings):
     feed_poll_interval_seconds: int = 1800  # 30 min
     feed_poll_enabled: bool = True
 
-    # The packaged Electron app serves the UI from a locally-spawned
-    # http server on a random 127.0.0.1 port (see main.js), so we can't
-    # pin an exact origin the way we can for `next dev`. No cookies/
-    # credentials are used by lib/api.ts, so a wildcard is safe here.
-    cors_origins: list[str] = ["http://localhost:3000", "*"]
+    # Required on any deployment reachable by others: the API holds resumes and
+    # has no user accounts. Empty leaves it open for single-machine use.
+    api_token: str = ""
+
+    # Browser origins allowed to call the API, so an unrelated website the user
+    # visits can't read their data. The regex covers Electron, which serves the
+    # UI from a random localhost port (see main.js).
+    cors_origins: list[str] = []
+    cors_origin_regex: str = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
 
     class Config:
         env_prefix = "WAGE_"
